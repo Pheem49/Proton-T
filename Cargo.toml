@@ -1,6 +1,6 @@
 [package]
 name = "proton-t"
-version = "1.10.0"
+version = "1.10.1"
 edition = "2021"
 description = "A smarter cd command with frecency and fallback search"
 license = "MIT"
