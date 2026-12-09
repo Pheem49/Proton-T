@@ -183,6 +183,44 @@ fn filter_removed_paths(
         .collect()
 }
 
+fn typo_db_matches(
+    db: &std::collections::HashMap<String, db::Entry>,
+    intent: &search::Intent,
+    config: &config::Config,
+    now: f64,
+) -> Vec<String> {
+    if !config.typo_tolerance || intent.kws.is_empty() {
+        return Vec::new();
+    }
+
+    let mut typo_matches = Vec::new();
+    for (path, entry) in db {
+        if entry.removed {
+            continue;
+        }
+        let parts: Vec<&str> = path.split(std::path::MAIN_SEPARATOR).collect();
+        if parts.iter().any(|part| config.exclude_list.contains(*part)) {
+            continue;
+        }
+        if !Path::new(path).is_dir() {
+            continue;
+        }
+        if let Some((dist, base_matches, score)) =
+            search::match_with_typo_intent(path, entry, intent, &config.project_markers, now)
+        {
+            typo_matches.push((path.clone(), dist, base_matches, score));
+        }
+    }
+
+    typo_matches.sort_by(|a, b| {
+        a.1.cmp(&b.1)
+            .then_with(|| b.2.cmp(&a.2))
+            .then_with(|| b.3.partial_cmp(&a.3).unwrap_or(std::cmp::Ordering::Equal))
+    });
+
+    typo_matches.into_iter().map(|m| m.0).collect()
+}
+
 fn query_paths(keywords: &[String], config: &config::Config) -> Option<String> {
     if keywords.is_empty() {
         return None;
@@ -263,6 +301,11 @@ fn query_paths(keywords: &[String], config: &config::Config) -> Option<String> {
         return Some(best);
     }
 
+    let typo_candidates = typo_db_matches(&db, &intent, config, now);
+    if let Some(best) = typo_candidates.into_iter().next() {
+        return Some(best);
+    }
+
     None
 }
 
@@ -305,6 +348,10 @@ fn get_all_matches(keywords: &[String], config: &config::Config) -> Vec<String> 
         if !results.contains(&f) {
             results.push(f);
         }
+    }
+
+    if results.is_empty() {
+        results = typo_db_matches(&db, &intent, config, now);
     }
 
     results
@@ -751,9 +798,13 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::filter_removed_paths;
+    use super::{filter_removed_paths, typo_db_matches};
+    use crate::config::Config;
     use crate::db::Entry;
+    use crate::search::parse_intent;
     use std::collections::HashMap;
+    use std::fs;
+    use std::time::{SystemTime, UNIX_EPOCH};
 
     #[test]
     fn removed_paths_are_filtered_from_candidates() {
@@ -784,5 +835,69 @@ mod tests {
         );
 
         assert_eq!(filtered, vec!["/tmp/keep".to_string()]);
+    }
+
+    #[test]
+    fn typo_db_matches_prefers_basename_and_lower_distance_and_respects_flag() {
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("time should move forward")
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("proton_t_typo_db_{nonce}"));
+        let base_dir = root.join("webgodot");
+        let child_dir = base_dir.join("src");
+        let distant_dir = root.join("webgodott2");
+        fs::create_dir_all(&child_dir).expect("create child dir");
+        fs::create_dir_all(&distant_dir).expect("create distant dir");
+
+        let base_str = base_dir.to_string_lossy().into_owned();
+        let child_str = child_dir.to_string_lossy().into_owned();
+        let distant_str = distant_dir.to_string_lossy().into_owned();
+
+        let entries = HashMap::from([
+            (
+                child_str.clone(),
+                Entry {
+                    score: 100.0,
+                    last_access: 100.0,
+                    is_project: false,
+                    removed: false,
+                },
+            ),
+            (
+                base_str.clone(),
+                Entry {
+                    score: 1.0,
+                    last_access: 100.0,
+                    is_project: false,
+                    removed: false,
+                },
+            ),
+            (
+                distant_str.clone(),
+                Entry {
+                    score: 500.0,
+                    last_access: 100.0,
+                    is_project: false,
+                    removed: false,
+                },
+            ),
+        ]);
+
+        let config = Config::default();
+        let intent = parse_intent(&["weagodot".to_string()], &config);
+        let results = typo_db_matches(&entries, &intent, &config, 100.0);
+        // base_dir has dist=1 & basename_match=1, beating child_dir (dist=1, basename_match=0)
+        // and distant_dir (dist=3 -> rejected).
+        assert_eq!(results, vec![base_str.clone(), child_str]);
+
+        // Disabled via config
+        let disabled_cfg = Config {
+            typo_tolerance: false,
+            ..Config::default()
+        };
+        assert!(typo_db_matches(&entries, &intent, &disabled_cfg, 100.0).is_empty());
+
+        fs::remove_dir_all(root).expect("cleanup temp dir");
     }
 }

@@ -364,7 +364,7 @@ dependencies = [
 
 [[package]]
 name = "proton-t"
-version = "0.1.9"
+version = "1.10.0"
 dependencies = [
  "clap",
  "colored",

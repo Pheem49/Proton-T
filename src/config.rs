@@ -16,6 +16,10 @@ pub struct Config {
     pub preview_on_jump: bool,
     #[serde(default = "default_max_fallback_depth")]
     pub max_fallback_depth: usize,
+    #[serde(default = "default_fallback_timeout_ms")]
+    pub fallback_timeout_ms: u64,
+    #[serde(default = "default_typo_tolerance")]
+    pub typo_tolerance: bool,
     #[serde(default = "default_tags")]
     pub tags: HashMap<String, Vec<String>>,
 }
@@ -35,6 +39,14 @@ fn default_max_entries() -> usize {
 
 fn default_max_fallback_depth() -> usize {
     3
+}
+
+fn default_fallback_timeout_ms() -> u64 {
+    400
+}
+
+fn default_typo_tolerance() -> bool {
+    true
 }
 
 fn default_exclude_list() -> HashSet<String> {
@@ -95,6 +107,8 @@ impl Default for Config {
             project_markers: default_project_markers(),
             preview_on_jump: default_preview_on_jump(),
             max_fallback_depth: default_max_fallback_depth(),
+            fallback_timeout_ms: default_fallback_timeout_ms(),
+            typo_tolerance: default_typo_tolerance(),
             tags: default_tags(),
         }
     }
@@ -146,6 +160,8 @@ mod tests {
         assert_eq!(parsed.max_entries, 42);
         assert!(parsed.exclude_list.contains(".git"));
         assert!(parsed.preview_on_jump);
+        assert_eq!(parsed.fallback_timeout_ms, 400);
+        assert!(parsed.typo_tolerance);
         assert!(parsed.project_markers.contains(&"Cargo.toml".to_string()));
         assert!(parsed.tags.contains_key("backend"));
     }
