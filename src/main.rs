@@ -46,6 +46,15 @@ enum Commands {
     Complete { keywords: Vec<String> },
     /// Generate shell initialization script
     Init { shell: String },
+    /// Update proton-t to the latest release (from crates.io, or GitHub main with --git)
+    Update {
+        /// Install the latest commit directly from GitHub main instead of crates.io
+        #[arg(long)]
+        git: bool,
+        /// Force reinstall even if the same version is already installed
+        #[arg(long)]
+        force: bool,
+    },
 }
 
 fn print_preview(path: &str, config: &config::Config) {
@@ -616,6 +625,113 @@ fn explore_command(keywords: Vec<String>, config: &config::Config) {
     }
 }
 
+const REPO_URL: &str = "https://github.com/Pheem49/Proton-T.git";
+
+fn build_update_args(git: bool, force: bool) -> Vec<&'static str> {
+    let mut args = vec!["install"];
+    if force {
+        args.push("--force");
+    }
+    if git {
+        args.push("--git");
+        args.push(REPO_URL);
+    } else {
+        args.push("proton-t");
+    }
+    args
+}
+
+#[cfg(windows)]
+fn prepare_windows_self_replace() -> Option<(PathBuf, PathBuf)> {
+    let exe = std::env::current_exe().ok()?;
+    let backup = exe.with_extension("exe.old");
+    let _ = fs::remove_file(&backup);
+    if fs::rename(&exe, &backup).is_ok() {
+        Some((exe, backup))
+    } else {
+        None
+    }
+}
+
+#[cfg(windows)]
+fn restore_windows_self_replace_if_missing(backup: Option<(PathBuf, PathBuf)>) {
+    if let Some((exe, backup_path)) = backup {
+        if !exe.exists() {
+            let _ = fs::rename(&backup_path, &exe);
+        }
+    }
+}
+
+fn update_command(git: bool, force: bool) {
+    let current_version = env!("CARGO_PKG_VERSION");
+    let source = if git { "GitHub (main)" } else { "crates.io" };
+
+    println!(
+        "{} proton-t (current: v{}) from {}...",
+        "Updating".cyan().bold(),
+        current_version,
+        source.yellow()
+    );
+
+    let args = build_update_args(git, force);
+
+    #[cfg(windows)]
+    let backup_exe = prepare_windows_self_replace();
+
+    let status = std::process::Command::new("cargo").args(&args).status();
+
+    match status {
+        Ok(exit) if exit.success() => {
+            #[cfg(windows)]
+            restore_windows_self_replace_if_missing(backup_exe);
+
+            let new_version = std::process::Command::new("proton-t")
+                .arg("--version")
+                .output()
+                .ok()
+                .filter(|o| o.status.success())
+                .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string());
+
+            match new_version {
+                Some(ver) if !ver.is_empty() => {
+                    println!("{} Now running: {}", "Done!".green().bold(), ver.cyan());
+                }
+                _ => {
+                    println!("{} proton-t has been updated.", "Done!".green().bold());
+                }
+            }
+        }
+        Ok(exit) => {
+            #[cfg(windows)]
+            restore_windows_self_replace_if_missing(backup_exe);
+
+            eprintln!(
+                "{} cargo install exited with status {}.",
+                "Update failed:".red().bold(),
+                exit
+            );
+            std::process::exit(exit.code().unwrap_or(1));
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            #[cfg(windows)]
+            restore_windows_self_replace_if_missing(backup_exe);
+
+            eprintln!(
+                "{} 'cargo' was not found in your PATH. Install Rust/Cargo or re-run the install script.",
+                "Error:".red().bold()
+            );
+            std::process::exit(1);
+        }
+        Err(err) => {
+            #[cfg(windows)]
+            restore_windows_self_replace_if_missing(backup_exe);
+
+            eprintln!("{} Failed to run cargo: {}", "Error:".red().bold(), err);
+            std::process::exit(1);
+        }
+    }
+}
+
 fn main() {
     let cli = Cli::parse();
     let config = config::get_config();
@@ -793,12 +909,15 @@ fn main() {
                 }
             }
         }
+        Commands::Update { git, force } => {
+            update_command(git, force);
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{filter_removed_paths, typo_db_matches};
+    use super::{build_update_args, filter_removed_paths, typo_db_matches, REPO_URL};
     use crate::config::Config;
     use crate::db::Entry;
     use crate::search::parse_intent;
@@ -899,5 +1018,22 @@ mod tests {
         assert!(typo_db_matches(&entries, &intent, &disabled_cfg, 100.0).is_empty());
 
         fs::remove_dir_all(root).expect("cleanup temp dir");
+    }
+
+    #[test]
+    fn build_update_args_supports_crates_io_git_and_force() {
+        assert_eq!(build_update_args(false, false), vec!["install", "proton-t"]);
+        assert_eq!(
+            build_update_args(false, true),
+            vec!["install", "--force", "proton-t"]
+        );
+        assert_eq!(
+            build_update_args(true, false),
+            vec!["install", "--git", REPO_URL]
+        );
+        assert_eq!(
+            build_update_args(true, true),
+            vec!["install", "--force", "--git", REPO_URL]
+        );
     }
 }

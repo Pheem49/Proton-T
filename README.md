@@ -36,6 +36,7 @@ Proton-T uses simple commands to jump into directories or manage your database.
 | `proton-t save <alias> [path]` | Save a bookmark | Bookmark a directory (defaults to the current directory) under a short alias |
 | `proton-t unsave <alias>` | Remove a bookmark | Delete a saved alias |
 | `proton-t bookmarks` | List bookmarks | Show all saved aliases and the paths they point to |
+| `proton-t update` | Update Proton-T | Update to the latest release from crates.io (use `--git` for GitHub `main`, `--force` to reinstall) |
 
 ### Examples
 
@@ -142,6 +143,8 @@ You can open and edit this JSON file to customize its behavior:
 | `exclude_list` | Globs and folder names to completely ignore. | `[".git", "node_modules", ".venv", "__pycache__"]` |
 | `project_markers` | Files that signal that a directory is a workspace/project. | `["package.json", "Cargo.toml", ".git"]` |
 | `max_fallback_depth` | How deep the fallback search should scan from search roots. | `3` |
+| `fallback_timeout_ms` | Maximum time budget (in ms) for fallback directory scanning (`0` disables timeout). | `400` |
+| `typo_tolerance` | Enable Damerau-Levenshtein typo-tolerant matching as a fallback when no normal match is found. | `true` |
 | `preview_on_jump` | Show directory contents after jumping. | `true` |
 | `tags` | Custom keyword groups. Typing any word in a group matches folders containing any word from that same group. | `{"backend": ["api", "server", "node", "backend", "go", "java"], "frontend": ["ui", "react", "web", "frontend", "client", "next", "vue"]}` |
 
