@@ -20,6 +20,10 @@ pub struct Config {
     pub fallback_timeout_ms: u64,
     #[serde(default = "default_typo_tolerance")]
     pub typo_tolerance: bool,
+    #[serde(default = "default_autosuggestions")]
+    pub autosuggestions: bool,
+    #[serde(default = "default_max_history_entries")]
+    pub max_history_entries: usize,
     #[serde(default = "default_tags")]
     pub tags: HashMap<String, Vec<String>>,
 }
@@ -47,6 +51,14 @@ fn default_fallback_timeout_ms() -> u64 {
 
 fn default_typo_tolerance() -> bool {
     true
+}
+
+fn default_autosuggestions() -> bool {
+    true
+}
+
+fn default_max_history_entries() -> usize {
+    2000
 }
 
 fn default_exclude_list() -> HashSet<String> {
@@ -109,6 +121,8 @@ impl Default for Config {
             max_fallback_depth: default_max_fallback_depth(),
             fallback_timeout_ms: default_fallback_timeout_ms(),
             typo_tolerance: default_typo_tolerance(),
+            autosuggestions: default_autosuggestions(),
+            max_history_entries: default_max_history_entries(),
             tags: default_tags(),
         }
     }

@@ -65,6 +65,15 @@ proton-t unsave xyz         # remove it
 
 An alias always takes priority over frecency and fallback matching when a query is a single word. If the bookmarked directory has since been deleted, `t <alias>` quietly falls back to a normal search instead of failing.
 
+### Inline Autosuggestions
+
+Proton-T includes fish/`zsh-autosuggestions`-style inline command suggestions powered by frecency and your current directory context:
+
+- As you type any command (e.g. `git`, `cargo`, or `t proj`), Proton-T suggests the most relevant full command from your history (and falls back to `~/.zsh_history` / `~/.bash_history` on first use).
+- Press **`→` (Right Arrow)** or **`End`** at the end of the line to accept the suggestion.
+- **Zsh:** Displays dimmed inline ghost text after your cursor automatically. (If using `zsh-syntax-highlighting`, place `eval "$(proton-t init zsh)"` after it in `~/.zshrc`.)
+- **Bash:** Press **`→`** at the end of the line to fill in the best suggestion.
+
 *Read more about the matching algorithm [here](#matching-algorithm).*
 
 ---
@@ -130,6 +139,10 @@ Environment variables can be used for temporary configuration. They must be set 
 
 - `_PT_ECHO`
   When set to `1`, `t` and `ti` will print the matched directory before navigating to it.
+- `PROTON_T_AUTOSUGGEST`
+  Set to `0` to disable Proton-T's inline autosuggestions (useful if you already use `zsh-autosuggestions`).
+- `PROTON_T_AUTOSUGGEST_STYLE`
+  Customize the Zsh ghost-text highlight style (default: `fg=8`).
 
 ### Configuration File (`config.json`)
 
@@ -145,6 +158,8 @@ You can open and edit this JSON file to customize its behavior:
 | `max_fallback_depth` | How deep the fallback search should scan from search roots. | `3` |
 | `fallback_timeout_ms` | Maximum time budget (in ms) for fallback directory scanning (`0` disables timeout). | `400` |
 | `typo_tolerance` | Enable Damerau-Levenshtein typo-tolerant matching as a fallback when no normal match is found. | `true` |
+| `autosuggestions` | Enable inline command autosuggestions and command history tracking. | `true` |
+| `max_history_entries` | Maximum number of command history entries stored for autosuggestions. | `2000` |
 | `preview_on_jump` | Show directory contents after jumping. | `true` |
 | `tags` | Custom keyword groups. Typing any word in a group matches folders containing any word from that same group. | `{"backend": ["api", "server", "node", "backend", "go", "java"], "frontend": ["ui", "react", "web", "frontend", "client", "next", "vue"]}` |
 

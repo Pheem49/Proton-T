@@ -1,6 +1,7 @@
 mod bookmarks;
 mod config;
 mod db;
+mod history;
 mod search;
 
 use clap::{Parser, Subcommand};
@@ -44,6 +45,22 @@ enum Commands {
     Bookmarks,
     /// Generate completions for the given keywords
     Complete { keywords: Vec<String> },
+    /// Record an executed shell command for autosuggestions
+    HistoryAdd {
+        /// Working directory where the command was executed
+        #[arg(long)]
+        cwd: Option<String>,
+        /// The command line string to record
+        command: String,
+    },
+    /// Suggest an inline autosuggestion for the current shell buffer
+    Suggest {
+        /// Current working directory for context-aware ranking
+        #[arg(long)]
+        cwd: Option<String>,
+        /// Current input prefix in the shell prompt
+        prefix: String,
+    },
     /// Generate shell initialization script
     Init { shell: String },
     /// Update proton-t to the latest release (from crates.io, or GitHub main with --git)
@@ -892,6 +909,16 @@ fn main() {
                 }
             }
         }
+        Commands::HistoryAdd { cwd, command } => {
+            if config.autosuggestions {
+                history::record_command(&command, cwd.as_deref(), config.max_history_entries);
+            }
+        }
+        Commands::Suggest { cwd, prefix } => {
+            if let Some(suggestion) = suggest_command(&prefix, cwd.as_deref(), &config) {
+                println!("{}", suggestion);
+            }
+        }
         Commands::Init { shell } => {
             match shell.to_lowercase().as_str() {
                 "bash" | "zsh" => {
@@ -913,6 +940,62 @@ fn main() {
             update_command(git, force);
         }
     }
+}
+
+fn suggest_t_command(prefix: &str, now: f64) -> Option<String> {
+    let arg = prefix.strip_prefix("t ")?;
+    if arg.is_empty() || arg.contains(char::is_whitespace) {
+        return None;
+    }
+
+    let mut bookmark_matches: Vec<String> = bookmarks::load_bookmarks()
+        .into_keys()
+        .filter(|alias| alias.len() > arg.len() && alias.starts_with(arg))
+        .collect();
+    bookmark_matches.sort();
+    if let Some(alias) = bookmark_matches.into_iter().next() {
+        return Some(format!("t {}", alias));
+    }
+
+    let db = db::load_db();
+    let mut best: Option<(String, f64)> = None;
+    for (path, entry) in &db {
+        if entry.removed {
+            continue;
+        }
+        if let Some(name) = Path::new(path).file_name().and_then(|n| n.to_str()) {
+            if name.len() > arg.len() && name.starts_with(arg) {
+                let score = db::get_score(entry, now);
+                if best.as_ref().map(|(_, s)| score > *s).unwrap_or(true) {
+                    best = Some((name.to_string(), score));
+                }
+            }
+        }
+    }
+
+    best.map(|(name, _)| format!("t {}", name))
+}
+
+fn suggest_command(prefix: &str, cwd: Option<&str>, config: &config::Config) -> Option<String> {
+    if !config.autosuggestions || prefix.is_empty() || prefix.trim().is_empty() {
+        return None;
+    }
+
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs_f64();
+
+    let hist = history::load_history();
+    if let Some(found) = history::suggest_from_history(prefix, cwd, &hist, now) {
+        return Some(found);
+    }
+
+    if let Some(found) = suggest_t_command(prefix, now) {
+        return Some(found);
+    }
+
+    history::suggest_from_shell_history_files(prefix)
 }
 
 #[cfg(test)]
